@@ -8,12 +8,12 @@ plugins {
 
 android {
     namespace = "com.nfcemu"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.nfcemu"
         minSdk = 24
-        targetSdk = 34
+        targetSdk = 36
         // CI (release.yml) overrides these via env vars so a released APK's version
         // matches the git tag; local builds fall back to a fixed default.
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
