@@ -24,6 +24,9 @@ URI). Fully offline, no analytics, no network permission.
   via the Storage Access Framework, or as a raw `.ndef` binary dump for third-party
   NFC-writing tools. Import `.nfcemu` files back in, browse them in the in-app
   library, re-activate or share them from there.
+- **Locked phone stays quiet**: the HCE service requires the device to be unlocked,
+  so an active profile (e.g. Wi-Fi credentials) can't be read from a phone in your
+  pocket. Android prompts for an unlock when a reader is held to a locked device.
 - **NFC read suppression while open**: since NfcEmu emulates a card, it actively
   ignores the phone's own tag-discovery dispatch while in the foreground, so
   holding two HCE-capable phones together doesn't trigger Android's default
