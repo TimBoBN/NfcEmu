@@ -71,7 +71,10 @@ class Type4TagApduProcessor {
                     StatusWord.FILE_OR_APP_NOT_FOUND
                 }
             }
-            p1 == 0x00 && p2 == 0x0C -> { // SELECT by file id, no response data expected
+            // SELECT by file id. Type 4 Tag spec says P2=0x0C (no FCI in the response), but
+            // some readers send P2=0x00 ("return FCI"). We never return FCI either way, so
+            // accept both instead of failing the whole read on those readers.
+            p1 == 0x00 && (p2 == 0x0C || p2 == 0x00) -> {
                 when {
                     data.contentEquals(CC_FILE_ID) -> {
                         selectedFile = SelectedFile.CC
