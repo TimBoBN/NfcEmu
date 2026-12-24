@@ -72,6 +72,27 @@ class Type4TagApduProcessorTest {
     }
 
     @Test
+    fun `select file with p2 00 is accepted like p2 0c`() {
+        val processor = Type4TagApduProcessor()
+        processor.process(selectAid())
+        assertEquals(0x90 to 0x00, sw(processor.process(selectApdu(0x00, 0x00, ccFileId))))
+        val cc = processor.process(readBinary(0, 0xFF))
+        assertEquals(0x90 to 0x00, sw(cc))
+        assertEquals(15, cc.size - 2)
+
+        assertEquals(0x90 to 0x00, sw(processor.process(selectApdu(0x00, 0x00, ndefFileId))))
+        val nlen = processor.process(readBinary(0, 2))
+        assertEquals(0x90 to 0x00, sw(nlen))
+    }
+
+    @Test
+    fun `select file with trailing le byte is accepted`() {
+        val processor = Type4TagApduProcessor()
+        processor.process(selectAid())
+        assertEquals(0x90 to 0x00, sw(processor.process(selectApdu(0x00, 0x0C, ccFileId, le = 0x00))))
+    }
+
+    @Test
     fun `read binary without prior select returns file-not-found`() {
         val processor = Type4TagApduProcessor()
         assertEquals(0x6A to 0x82, sw(processor.process(readBinary(0, 0xFF))))
