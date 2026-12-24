@@ -21,6 +21,10 @@ DataStore) and, for exported/imported files, wherever you chose to save them
 via the system file picker. Nothing leaves the device unless you explicitly
 export or share a file yourself.
 
+App data is excluded from Android's cloud backup. The only exception is a
+direct device-to-device transfer when you set up a new phone (Android 12 and
+newer), which moves your profiles straight to your own new device.
+
 ## Permissions
 
 NfcEmu requests exactly one permission: `android.permission.NFC`, required
