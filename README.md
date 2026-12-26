@@ -2,13 +2,14 @@
 
 An NFC multi-tool for Android that emulates an NFC Forum Type 4 Tag via Host Card
 Emulation (HCE), serving various NDEF contents (website, phone number, email, SMS,
-location, Play Store app, Wi-Fi credentials, business card, plain text, arbitrary
-URI). Fully offline, no analytics, no network permission.
+location, Play Store app, Wi-Fi credentials, Bluetooth pairing, business card,
+plain text, arbitrary URI). Fully offline, no analytics, no network permission.
 
 ## Features
 
 - **Profile types**: website, phone number, email, SMS, geo location, Play Store
-  app, Wi-Fi credentials, vCard business card, plain text, or any custom URI -
+  app, Wi-Fi credentials, Bluetooth (BLE) pairing, vCard business card, plain
+  text, or any custom URI -
   each with its own input form and live validation.
 - **Multiple profiles**, one active at a time. Pin profiles for quick access, set
   or clear the active one from the Home screen, the profile list, the home screen
@@ -123,7 +124,7 @@ raw NDEF bytes (Base64) for interop with third-party tools:
   "profile": {
     "name": "My Business Card",
     "fields": {                        // NdefPayload, polymorphically serialized
-      "type": "vcard",                 // discriminator: uri | vcard | text | wifi
+      "type": "vcard",                 // discriminator: uri | vcard | text | wifi | bluetooth
       "name": "Ada Lovelace",
       "phones": ["+491701234567"],
       "emails": [],
@@ -165,12 +166,16 @@ raw NDEF bytes (Base64) for interop with third-party tools:
   closely but hasn't been verified against real hardware.
 - This development environment had no access to a physical Android device or an
   NFC-capable emulator - the debug and release builds were verified
-  locally with an installed Android SDK (Platform 34), all unit/round-trip tests
+  locally with an installed Android SDK, all unit/round-trip tests
   were run, and a real release APK downloaded from a GitHub Release was verified
   byte-for-byte (zip integrity, signature, manifest). This also means physical
   tag scanning and the Wi-Fi handover encoder above are untested against actual
   NFC hardware - both need manual verification on a real device before relying
   on them.
+- Release builds are not minified (no R8, no resource shrinking). With R8 on,
+  Samsung's "My Files" installer (One UI, Android 13) rejected the APK with
+  "problem parsing the package", while `adb install` worked. Reliable sideloading
+  matters more here than the few MB saved - see `app/build.gradle.kts`.
 
 ## Play Store
 
@@ -187,11 +192,11 @@ first submission.
 
 ## Requirements
 
-- minSdk 24 (Android 7.0), targetSdk 34.
+- minSdk 24 (Android 7.0), targetSdk / compileSdk 36.
 - A device or emulator with `android.hardware.nfc.hce` support to actually emulate
   a card (the app still builds and installs without it, but the HCE service won't
   be selectable as a reader target).
-- JDK 17 and an Android SDK with Platform 34 / Build-Tools 34.0.0 for building
+- JDK 17 and an Android SDK with Platform 36 for building
   locally; `local.properties` must point to it (`sdk.dir=...`).
 
 ## Running tests
@@ -206,3 +211,22 @@ JAVA_HOME=<jdk17> ./gradlew :ndefengine:test :app:testDebugUnitTest
 JAVA_HOME=<jdk17> ./gradlew :app:assembleDebug
 JAVA_HOME=<jdk17> ./gradlew :app:assembleRelease   # unminified - see Known limitations
 ```
+
+Without the signing env vars below, `assembleRelease` falls back to the debug
+keystore, which is fine for testing but not for publishing.
+
+## Release signing
+
+Pushing a tag like `v1.2.0` runs `.github/workflows/release.yml`: tests, signed APK
++ AAB, GitHub Release. The signing key comes from these repository secrets:
+
+| Secret | Content |
+|---|---|
+| `KEYSTORE_BASE64` | the `.jks` keystore, `base64 -w0 release.jks` |
+| `KEYSTORE_PASSWORD` | keystore password |
+| `KEY_ALIAS` | alias of the key inside the keystore |
+| `KEY_PASSWORD` | password of that key |
+
+If `KEYSTORE_BASE64` is missing, the workflow still publishes, but with a
+debug-signed APK and a warning in the run. The version name comes from the tag,
+the version code from the workflow run number.
