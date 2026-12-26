@@ -15,6 +15,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import com.nfcemu.data.ProfileRepository
 import com.nfcemu.shortcuts.ProfileShortcutUpdater
+import com.nfcemu.shortcuts.ShortcutToken
 import com.nfcemu.ui.lock.AppLockGate
 import com.nfcemu.ui.navigation.NfcEmuNavGraph
 import com.nfcemu.ui.theme.NfcEmuTheme
@@ -28,6 +29,9 @@ class MainActivity : FragmentActivity() {
 
     @Inject
     lateinit var profileRepository: ProfileRepository
+
+    @Inject
+    lateinit var shortcutToken: ShortcutToken
 
     private var pendingSharedText by mutableStateOf<String?>(null)
 
@@ -92,10 +96,16 @@ class MainActivity : FragmentActivity() {
         handleShareIntent(intent)
     }
 
-    /** Target of a launcher shortcut tap (see [ProfileShortcutUpdater]): activates the profile it names. */
+    /**
+     * Target of a launcher shortcut tap (see [ProfileShortcutUpdater]): activates the profile it names.
+     * This Activity is exported, so the intent has to carry our [ShortcutToken] - otherwise any app
+     * could switch the emulated card (see [ProfileShortcutUpdater.isTrustedActivation]).
+     */
     private fun handleActivateProfileIntent(intent: Intent) {
         if (intent.action != Intent.ACTION_VIEW) return
         val profileId = intent.getStringExtra(ProfileShortcutUpdater.EXTRA_ACTIVATE_PROFILE_ID) ?: return
+        val token = intent.getStringExtra(ProfileShortcutUpdater.EXTRA_ACTIVATION_TOKEN)
+        if (!ProfileShortcutUpdater.isTrustedActivation(profileId, token, shortcutToken.value)) return
         lifecycleScope.launch { profileRepository.setActive(profileId) }
     }
 

@@ -30,6 +30,7 @@ import javax.inject.Singleton
 class ProfileShortcutUpdater @Inject constructor(
     @ApplicationContext private val context: Context,
     profileRepository: ProfileRepository,
+    private val shortcutToken: ShortcutToken,
     @ApplicationScope scope: CoroutineScope,
 ) {
     init {
@@ -47,6 +48,7 @@ class ProfileShortcutUpdater @Inject constructor(
                     Intent(context, MainActivity::class.java).apply {
                         action = Intent.ACTION_VIEW
                         putExtra(EXTRA_ACTIVATE_PROFILE_ID, profile.id)
+                        putExtra(EXTRA_ACTIVATION_TOKEN, shortcutToken.value)
                     },
                 )
                 .build()
@@ -54,7 +56,17 @@ class ProfileShortcutUpdater @Inject constructor(
 
     companion object {
         const val EXTRA_ACTIVATE_PROFILE_ID = "com.nfcemu.shortcuts.EXTRA_ACTIVATE_PROFILE_ID"
+        const val EXTRA_ACTIVATION_TOKEN = "com.nfcemu.shortcuts.EXTRA_ACTIVATION_TOKEN"
         const val MAX_SHORTCUTS = 4
+
+        /**
+         * Whether a shortcut intent may activate [profileId]. It must carry our own
+         * [ShortcutToken] (so it really came from one of our shortcuts, not some other app
+         * talking to the exported MainActivity), and reserved rows are never shortcut
+         * targets in the first place, so those are refused even with a valid token.
+         */
+        fun isTrustedActivation(profileId: String, token: String?, expectedToken: String): Boolean =
+            profileId !in Profile.RESERVED_IDS && ShortcutToken.matches(expectedToken, token)
 
         /**
          * Which pinned profiles become shortcuts, and in what order. Most-recently-used
