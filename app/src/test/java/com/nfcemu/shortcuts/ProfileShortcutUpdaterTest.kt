@@ -4,6 +4,8 @@ import com.nfcemu.data.Profile
 import com.nfcemu.ndefengine.NdefPayload
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * [ProfileShortcutUpdater.selectShortcutProfiles] is a pure function extracted from the
@@ -49,5 +51,24 @@ class ProfileShortcutUpdaterTest {
 
         assertEquals(ProfileShortcutUpdater.MAX_SHORTCUTS, result.size)
         assertEquals(listOf("Pinned6", "Pinned5", "Pinned4", "Pinned3"), result.map { it.name })
+    }
+
+    @Test
+    fun `activation with the right token is trusted`() {
+        assertTrue(ProfileShortcutUpdater.isTrustedActivation("some-uuid", token = "abc123", expectedToken = "abc123"))
+    }
+
+    @Test
+    fun `activation without or with a wrong token is refused`() {
+        assertFalse(ProfileShortcutUpdater.isTrustedActivation("some-uuid", token = null, expectedToken = "abc123"))
+        assertFalse(ProfileShortcutUpdater.isTrustedActivation("some-uuid", token = "abc124", expectedToken = "abc123"))
+        assertFalse(ProfileShortcutUpdater.isTrustedActivation("some-uuid", token = "", expectedToken = "abc123"))
+    }
+
+    @Test
+    fun `reserved profile ids are refused even with a valid token`() {
+        Profile.RESERVED_IDS.forEach { id ->
+            assertFalse(ProfileShortcutUpdater.isTrustedActivation(id, token = "abc123", expectedToken = "abc123"), id)
+        }
     }
 }
