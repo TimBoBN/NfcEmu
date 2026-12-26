@@ -8,6 +8,14 @@ updates:
     schedule:
       interval: monthly
     open-pull-requests-limit: 5
+    # Hilt 2.61 can't read Kotlin 2.5 metadata yet (hiltJavaCompileDebug fails with
+    # "maximum supported version is 2.4.0"). 2.4.x patches still come through, and so
+    # do Hilt updates (group "other"). Remove this once a Hilt release supports 2.5.
+    ignore:
+      - dependency-name: "org.jetbrains.kotlin.jvm"
+        versions: [">= 2.5.0"]
+      - dependency-name: "org.jetbrains.kotlin.plugin.*"
+        versions: [">= 2.5.0"]
     groups:
       kotlin:
         patterns:
