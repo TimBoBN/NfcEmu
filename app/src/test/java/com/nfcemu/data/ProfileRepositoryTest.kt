@@ -8,7 +8,10 @@ import com.nfcemu.ndefengine.NdefPayload
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -179,5 +182,44 @@ class ProfileRepositoryTest {
         val profiles = repository.profiles.first { it.size == 2 }
         assertTrue(profiles.any { it.id == imported.id })
         assertEquals(existing.id, repository.activeProfileId.first())
+    }
+
+    @Test
+    fun `concurrent writes from several threads don't lose each other's changes`() = runBlocking {
+        // Real threads on purpose (not the test dispatcher above): the widget, the QS tile and
+        // the UI can all write at the same time, and a separate read-then-write would let one
+        // of them overwrite the other's change with a stale snapshot.
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = PreferenceDataStoreFactory.create(
+                scope = scope,
+                produceFile = { File(tempDir, "concurrent.preferences_pb") },
+            )
+            val activityStore = PreferenceDataStoreFactory.create(
+                scope = scope,
+                produceFile = { File(tempDir, "concurrent_activity.preferences_pb") },
+            )
+            val repo = ProfileRepository(
+                ProfileDataStore(store),
+                RecentActivityRepository(RecentActivityDataStore(activityStore), scope),
+                scope,
+            )
+            val base = Profile(name = "Base", fields = NdefPayload.Text("base"))
+            repo.createProfile(base)
+
+            val created = (1..40).map { i ->
+                scope.async {
+                    if (i % 2 == 0) repo.togglePinned(base.id)
+                    repo.createProfile(Profile(name = "P$i", fields = NdefPayload.Text("p$i")))
+                }
+            }
+            created.awaitAll()
+
+            val stored = ProfileDataStore(store).profiles.first()
+            assertEquals(41, stored.size)
+            assertEquals(false, stored.first { it.id == base.id }.pinned, "20 toggles must cancel out")
+        } finally {
+            scope.cancel()
+        }
     }
 }

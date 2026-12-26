@@ -1,6 +1,7 @@
 package com.nfcemu.data.local
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -31,24 +32,45 @@ class ProfileDataStore @Inject constructor(
     private val activeProfileIdKey = stringPreferencesKey("active_profile_id")
 
     val profiles: Flow<List<Profile>> = dataStore.data
-        .map { prefs ->
-            val raw = prefs[profilesKey] ?: return@map emptyList()
-            runCatching { json.decodeFromString<List<Profile>>(raw) }.getOrElse { emptyList() }
-        }
+        .map(::decodeProfiles)
         .catch { emit(emptyList()) }
 
     val activeProfileId: Flow<String?> = dataStore.data
         .map { prefs -> prefs[activeProfileIdKey] }
         .catch { emit(null) }
 
-    suspend fun saveProfiles(profiles: List<Profile>) {
-        val encoded = json.encodeToString(profiles)
-        dataStore.edit { prefs -> prefs[profilesKey] = encoded }
+    /**
+     * Atomic read-modify-write of the profile list and the active id. Everything happens
+     * inside a single [edit], which DataStore serializes, so two callers (say the widget
+     * and the UI) can't both read the same snapshot and have the second write silently
+     * drop the first one's change. Returns the state that was written.
+     */
+    suspend fun update(transform: (ProfileState) -> ProfileState): ProfileState {
+        lateinit var written: ProfileState
+        dataStore.edit { prefs ->
+            val before = ProfileState(decodeProfiles(prefs), prefs[activeProfileIdKey])
+            val after = transform(before)
+            if (after.profiles != before.profiles) {
+                prefs[profilesKey] = json.encodeToString(after.profiles)
+            }
+            if (after.activeProfileId != before.activeProfileId) writeActiveId(prefs, after.activeProfileId)
+            written = after
+        }
+        return written
     }
 
-    suspend fun saveActiveProfileId(id: String?) {
-        dataStore.edit { prefs ->
-            if (id == null) prefs.remove(activeProfileIdKey) else prefs[activeProfileIdKey] = id
-        }
+    private fun decodeProfiles(prefs: Preferences): List<Profile> {
+        val raw = prefs[profilesKey] ?: return emptyList()
+        return runCatching { json.decodeFromString<List<Profile>>(raw) }.getOrElse { emptyList() }
+    }
+
+    private fun writeActiveId(prefs: MutablePreferences, id: String?) {
+        if (id == null) prefs.remove(activeProfileIdKey) else prefs[activeProfileIdKey] = id
     }
 }
+
+/** Snapshot of everything [ProfileDataStore] persists, as seen inside one [ProfileDataStore.update]. */
+data class ProfileState(
+    val profiles: List<Profile>,
+    val activeProfileId: String?,
+)

@@ -2,6 +2,7 @@ package com.nfcemu.data
 
 import com.nfcemu.data.activity.RecentActivityRepository
 import com.nfcemu.data.local.ProfileDataStore
+import com.nfcemu.data.local.ProfileState
 import com.nfcemu.di.ApplicationScope
 import com.nfcemu.domain.ActiveNdefSource
 import com.nfcemu.ndefengine.AarConfig
@@ -14,7 +15,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -35,12 +35,12 @@ import javax.inject.Singleton
  * is what starts the underlying DataStore collection - see the class kdoc on
  * [com.nfcemu.NfcEmuApplication] for why that eager instantiation matters.
  *
- * Every mutator below reads the current list via `dataStore.profiles.first()` - the
- * *direct*, authoritative Flow - rather than the [profiles] StateFlow exposed for UI
- * observation. [profiles] is kept in sync via [SharingStarted.Eagerly] on a
- * fire-and-forget scope, so two mutators called back-to-back (e.g. create then
- * immediately setActive) could otherwise race against that propagation and silently
- * read a stale, pre-write snapshot.
+ * Every mutator below goes through [ProfileDataStore.update], i.e. reads and writes the
+ * list (and the active id) inside one DataStore transaction - never via the [profiles]
+ * StateFlow exposed for UI observation, and never as a separate read followed by a
+ * separate write. The widget, the QS tile, a shortcut and the UI can all mutate at the
+ * same time, and a read-then-write would let one of them overwrite the other's change
+ * with a stale snapshot.
  */
 @Singleton
 class ProfileRepository @Inject constructor(
@@ -70,74 +70,87 @@ class ProfileRepository @Inject constructor(
     private fun encode(profile: Profile): ByteArray =
         NdefMessageFactory.build(profile.fields, profile.aarPackageName?.let { AarConfig(it) })
 
-    private suspend fun currentProfiles(): List<Profile> = dataStore.profiles.first()
+    private suspend fun updateProfiles(transform: (List<Profile>) -> List<Profile>) {
+        dataStore.update { it.copy(profiles = transform(it.profiles)) }
+    }
 
     suspend fun createProfile(profile: Profile) {
-        dataStore.saveProfiles(currentProfiles() + profile)
+        updateProfiles { it + profile }
     }
 
     suspend fun updateProfile(profile: Profile) {
-        dataStore.saveProfiles(currentProfiles().map { if (it.id == profile.id) profile else it })
+        updateProfiles { list -> list.map { if (it.id == profile.id) profile else it } }
     }
 
     suspend fun deleteProfile(id: String) {
-        dataStore.saveProfiles(currentProfiles().filterNot { it.id == id })
-        if (dataStore.activeProfileId.first() == id) {
-            dataStore.saveActiveProfileId(null)
+        dataStore.update { state ->
+            ProfileState(
+                profiles = state.profiles.filterNot { it.id == id },
+                activeProfileId = state.activeProfileId.takeUnless { it == id },
+            )
         }
     }
 
     suspend fun duplicateProfile(id: String): Profile? {
-        val original = currentProfiles().find { it.id == id } ?: return null
-        val copy = original.copy(
-            id = UUID.randomUUID().toString(),
-            name = "${original.name} (Copy)",
-            pinned = false,
-            createdAt = System.currentTimeMillis(),
-            lastUsedAt = null,
-        )
-        dataStore.saveProfiles(currentProfiles() + copy)
+        var copy: Profile? = null
+        updateProfiles { list ->
+            val original = list.find { it.id == id } ?: return@updateProfiles list
+            val created = original.copy(
+                id = UUID.randomUUID().toString(),
+                name = "${original.name} (Copy)",
+                pinned = false,
+                createdAt = System.currentTimeMillis(),
+                lastUsedAt = null,
+            )
+            copy = created
+            list + created
+        }
         return copy
     }
 
     suspend fun setActive(id: String) {
-        val profiles = currentProfiles()
-        val target = profiles.find { it.id == id } ?: return
-        dataStore.saveProfiles(
-            profiles.map { if (it.id == id) it.copy(lastUsedAt = System.currentTimeMillis()) else it },
+        var target: Profile? = null
+        dataStore.update { state -> activate(state, id).also { target = it.profiles.find { p -> p.id == id } } }
+        target?.let { recentActivityRepository.record(it.name, it.fields.typeLabel()) }
+    }
+
+    /** Marks [id] active and bumps its lastUsedAt; leaves [state] untouched if there's no such profile. */
+    private fun activate(state: ProfileState, id: String): ProfileState {
+        if (state.profiles.none { it.id == id }) return state
+        val now = System.currentTimeMillis()
+        return ProfileState(
+            profiles = state.profiles.map { if (it.id == id) it.copy(lastUsedAt = now) else it },
+            activeProfileId = id,
         )
-        dataStore.saveActiveProfileId(target.id)
-        recentActivityRepository.record(target.name, target.fields.typeLabel())
     }
 
     /** Deactivates whichever profile is currently active - the card then emulates nothing. */
     suspend fun clearActive() {
-        dataStore.saveActiveProfileId(null)
+        dataStore.update { it.copy(activeProfileId = null) }
     }
 
     suspend fun togglePinned(id: String) {
-        dataStore.saveProfiles(
-            currentProfiles().map { if (it.id == id) it.copy(pinned = !it.pinned) else it },
-        )
+        updateProfiles { list -> list.map { if (it.id == id) it.copy(pinned = !it.pinned) else it } }
     }
 
     /** Appends a profile to the end of Home's quick-select carousel. No-op if already in it. */
     suspend fun addToQuickSelect(id: String) {
-        val profiles = currentProfiles()
-        if (profiles.find { it.id == id }?.quickSelectOrder != null) return
-        val nextOrder = (profiles.mapNotNull { it.quickSelectOrder }.maxOrNull() ?: -1) + 1
-        dataStore.saveProfiles(profiles.map { if (it.id == id) it.copy(quickSelectOrder = nextOrder) else it })
+        updateProfiles { list ->
+            if (list.find { it.id == id }?.quickSelectOrder != null) return@updateProfiles list
+            val nextOrder = (list.mapNotNull { it.quickSelectOrder }.maxOrNull() ?: -1) + 1
+            list.map { if (it.id == id) it.copy(quickSelectOrder = nextOrder) else it }
+        }
     }
 
     /** Removes a profile from Home's quick-select carousel. */
     suspend fun removeFromQuickSelect(id: String) {
-        dataStore.saveProfiles(currentProfiles().map { if (it.id == id) it.copy(quickSelectOrder = null) else it })
+        updateProfiles { list -> list.map { if (it.id == id) it.copy(quickSelectOrder = null) else it } }
     }
 
     /** Replaces the full quick-select order - [orderedIds] must be exactly the currently-selected ids, reordered. */
     suspend fun reorderQuickSelect(orderedIds: List<String>) {
         val orderById = orderedIds.withIndex().associate { (index, id) -> id to index }
-        dataStore.saveProfiles(currentProfiles().map { it.copy(quickSelectOrder = orderById[it.id]) })
+        updateProfiles { list -> list.map { it.copy(quickSelectOrder = orderById[it.id]) } }
     }
 
     /**
@@ -146,43 +159,49 @@ class ProfileRepository @Inject constructor(
      */
     suspend fun importProfile(profile: Profile): Profile {
         val stored = profile.copy(id = UUID.randomUUID().toString(), pinned = false)
-        dataStore.saveProfiles(currentProfiles() + stored)
+        updateProfiles { it + stored }
         return stored
     }
 
     /**
      * Activates arbitrary content shared into the app (e.g. via the Android share sheet)
      * without the user creating a profile first. Upserts the reserved [Profile.SHARED_ID] row
-     * then delegates to [setActive] so activation/"recently sent" logging behave identically
-     * to a normal profile. Ephemeral by default - [discardShared] removes the row again unless
-     * [saveSharedAsProfile] promotes it first.
+     * and activates it in the same transaction, with the same lastUsedAt/"recently sent"
+     * handling as [setActive]. Ephemeral by default - [discardShared] removes the row again
+     * unless [saveSharedAsProfile] promotes it first.
      */
     suspend fun activateShared(fields: NdefPayload, displayName: String) {
-        val profiles = currentProfiles()
         val row = Profile(id = Profile.SHARED_ID, name = displayName, fields = fields)
-        dataStore.saveProfiles(
-            if (profiles.any { it.id == Profile.SHARED_ID }) {
-                profiles.map { if (it.id == Profile.SHARED_ID) row else it }
+        dataStore.update { state ->
+            val upserted = if (state.profiles.any { it.id == Profile.SHARED_ID }) {
+                state.profiles.map { if (it.id == Profile.SHARED_ID) row else it }
             } else {
-                profiles + row
-            },
-        )
-        setActive(Profile.SHARED_ID)
+                state.profiles + row
+            }
+            activate(state.copy(profiles = upserted), Profile.SHARED_ID)
+        }
+        recentActivityRepository.record(row.name, row.fields.typeLabel())
     }
 
     /** Deactivates and discards the ephemeral shared-content row - the default outcome of closing Transmit. */
     suspend fun discardShared() {
-        dataStore.saveActiveProfileId(null)
-        dataStore.saveProfiles(currentProfiles().filterNot { it.id == Profile.SHARED_ID })
+        dataStore.update { state ->
+            ProfileState(profiles = state.profiles.filterNot { it.id == Profile.SHARED_ID }, activeProfileId = null)
+        }
     }
 
     /** Promotes the ephemeral shared-content row to a real, permanent profile under a fresh id. */
     suspend fun saveSharedAsProfile(name: String): Profile? {
-        val profiles = currentProfiles()
-        val shared = profiles.find { it.id == Profile.SHARED_ID } ?: return null
-        val saved = shared.copy(id = UUID.randomUUID().toString(), name = name.trim())
-        dataStore.saveProfiles(profiles.filterNot { it.id == Profile.SHARED_ID } + saved)
-        dataStore.saveActiveProfileId(saved.id)
+        var saved: Profile? = null
+        dataStore.update { state ->
+            val shared = state.profiles.find { it.id == Profile.SHARED_ID } ?: return@update state
+            val promoted = shared.copy(id = UUID.randomUUID().toString(), name = name.trim())
+            saved = promoted
+            ProfileState(
+                profiles = state.profiles.filterNot { it.id == Profile.SHARED_ID } + promoted,
+                activeProfileId = promoted.id,
+            )
+        }
         return saved
     }
 
@@ -193,18 +212,17 @@ class ProfileRepository @Inject constructor(
      * [com.nfcemu.ui.home.HomeViewModel]/[com.nfcemu.ui.profilelist.ProfileListViewModel]).
      */
     suspend fun saveMyProfile(vcard: NdefPayload.VCard) {
-        val profiles = currentProfiles()
-        val existing = profiles.find { it.id == Profile.MY_PROFILE_ID }
-        val row = Profile(
-            id = Profile.MY_PROFILE_ID,
-            name = vcard.name?.takeIf { it.isNotBlank() } ?: "My Profile",
-            fields = vcard,
-            pinned = false,
-            createdAt = existing?.createdAt ?: System.currentTimeMillis(),
-            lastUsedAt = existing?.lastUsedAt,
-        )
-        dataStore.saveProfiles(
-            if (existing != null) profiles.map { if (it.id == Profile.MY_PROFILE_ID) row else it } else profiles + row,
-        )
+        updateProfiles { list ->
+            val existing = list.find { it.id == Profile.MY_PROFILE_ID }
+            val row = Profile(
+                id = Profile.MY_PROFILE_ID,
+                name = vcard.name?.takeIf { it.isNotBlank() } ?: "My Profile",
+                fields = vcard,
+                pinned = false,
+                createdAt = existing?.createdAt ?: System.currentTimeMillis(),
+                lastUsedAt = existing?.lastUsedAt,
+            )
+            if (existing != null) list.map { if (it.id == Profile.MY_PROFILE_ID) row else it } else list + row
+        }
     }
 }
