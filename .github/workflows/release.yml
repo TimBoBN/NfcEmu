@@ -35,10 +35,18 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # The tag goes through env instead of being pasted into the script with ${{ }},
+      # so a weird tag name can't inject shell code. Also rejects anything that isn't
+      # vX.Y.Z when triggered by hand.
       - name: Resolve version from tag
         id: version
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag '$TAG' doesn't look like vX.Y.Z"
+            exit 1
+          fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version_name=${TAG#v}" >> "$GITHUB_OUTPUT"
 
