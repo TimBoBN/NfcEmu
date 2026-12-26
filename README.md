@@ -159,6 +159,34 @@ raw NDEF bytes (Base64) for interop with third-party tools:
 - The home screen widget and Quick Settings tile only ever read/write the local
   profile DataStore; nothing they do requires additional permissions beyond NFC.
 
+## Verifying a download
+
+Every GitHub release APK is signed with the same release key. What matters when
+checking a download is that certificate, since it never changes between versions.
+Its SHA-256 fingerprint is:
+
+```
+17:EE:C3:6E:5B:1A:1B:51:A7:71:B6:A9:2C:7D:71:67:FB:87:92:80:19:52:09:75:EF:08:9F:DA:3C:4E:FB:41
+```
+
+Android itself also refuses an update signed with a different key, so this only
+really matters for the first install.
+
+- **On a computer** (Android SDK build-tools):
+  `apksigner verify --print-certs NfcEmu-vX.Y.Z.apk` must print
+  `Signer #1 certificate SHA-256 digest: 17eec36e5b1a1b51a771b6a92c7d7167fb87928019520975ef089fda3c4efb41`.
+- **On the phone**: an app like [AppVerifier](https://github.com/soupslurpr/AppVerifier)
+  compares an installed app against package name `com.nfcemu` and the fingerprint above.
+- **File checksums**: each release after v1.2.0 lists the SHA-256 of all files in
+  its notes and as `SHA256SUMS.txt`. After downloading into one folder:
+  `sha256sum -c SHA256SUMS.txt --ignore-missing`.
+- **Build provenance**: each release after v1.2.0 has a GitHub attestation proving
+  the files were built by `release.yml` from this repository:
+  `gh attestation verify NfcEmu-vX.Y.Z.apk -R TimBoBN/NfcEmu`.
+
+The release workflow checks the signature with `apksigner` before publishing and
+fails if the APK isn't signed with exactly this certificate.
+
 ## Known limitations
 
 - The Wi-Fi handover encoder/decoder (Connection Handover + WSC carrier) is

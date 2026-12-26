@@ -16,6 +16,14 @@ on:
 
 permissions:
   contents: write
+  # For the build provenance attestation (actions/attest-build-provenance).
+  id-token: write
+  attestations: write
+
+env:
+  # SHA-256 of the release signing certificate (same value as in the README under
+  # "Verifying a download"). A release signed with any other key fails the run.
+  EXPECTED_CERT_SHA256: 17eec36e5b1a1b51a771b6a92c7d7167fb87928019520975ef089fda3c4efb41
 
 jobs:
   build-sign-release:
@@ -101,13 +109,66 @@ jobs:
           aab=$(find app/build/outputs/bundle/release -name '*.aab' | head -n1)
           cp "$aab" "release-artifacts/NfcEmu-${{ steps.version.outputs.tag }}.aab"
 
+      # apksigner comes with the runner's Android SDK. Checks the signature is actually
+      # valid and, when signing secrets are set, that it's our release key and not some
+      # other or the debug keystore.
+      - name: Verify APK signature
+        id: verify
+        env:
+          APK: release-artifacts/NfcEmu-${{ steps.version.outputs.tag }}.apk
+          HAS_SECRETS: ${{ steps.signing.outputs.has_secrets }}
+        run: |
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n1)apksigner"
+          "$apksigner" verify --verbose --print-certs "$APK" | tee apksigner.txt
+          cert=$(grep -m1 'Signer #1 certificate SHA-256 digest:' apksigner.txt | awk '{print $NF}')
+          echo "cert_sha256=$cert" >> "$GITHUB_OUTPUT"
+          if [ "$HAS_SECRETS" = "true" ] && [ "$cert" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::APK is signed with certificate $cert, expected $EXPECTED_CERT_SHA256"
+            exit 1
+          fi
+
+      - name: Write checksums
+        working-directory: release-artifacts
+        run: |
+          sha256sum NfcEmu-*.apk NfcEmu-*.aab > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      # Signed statement from GitHub that these exact files were built by this workflow
+      # from this commit. Check with: gh attestation verify <file> -R TimBoBN/NfcEmu
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release-artifacts/*.apk
+            release-artifacts/*.aab
+
+      - name: Write release notes header
+        env:
+          CERT: ${{ steps.verify.outputs.cert_sha256 }}
+        run: |
+          {
+            echo "### Verify the download"
+            echo
+            echo "SHA-256 checksums (also attached as \`SHA256SUMS.txt\`):"
+            echo
+            echo '```'
+            cat release-artifacts/SHA256SUMS.txt
+            echo '```'
+            echo
+            echo "Signing certificate SHA-256: \`$CERT\`"
+            echo
+            echo "How to check: see \"Verifying a download\" in the README."
+          } > release-notes.md
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
+          body_path: release-notes.md
           files: |
             release-artifacts/*.apk
             release-artifacts/*.aab
+            release-artifacts/SHA256SUMS.txt
           generate_release_notes: true
           draft: false
           make_latest: true
