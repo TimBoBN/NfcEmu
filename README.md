@@ -174,7 +174,8 @@ really matters for the first install.
 
 - **On a computer** (Android SDK build-tools):
   `apksigner verify --print-certs NfcEmu-vX.Y.Z.apk` must print
-  `Signer #1 certificate SHA-256 digest: 17eec36e5b1a1b51a771b6a92c7d7167fb87928019520975ef089fda3c4efb41`.
+  `certificate SHA-256 digest: 17eec36e5b1a1b51a771b6a92c7d7167fb87928019520975ef089fda3c4efb41`
+  (prefixed with `Signer #1` or `V2 Signer:` depending on the build-tools version).
 - **On the phone**: an app like [AppVerifier](https://github.com/soupslurpr/AppVerifier)
   compares an installed app against package name `com.nfcemu` and the fingerprint above.
 - **File checksums**: each release after v1.2.0 lists the SHA-256 of all files in
