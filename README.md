@@ -225,7 +225,7 @@ first submission.
 - A device or emulator with `android.hardware.nfc.hce` support to actually emulate
   a card (the app still builds and installs without it, but the HCE service won't
   be selectable as a reader target).
-- JDK 17 and an Android SDK with Platform 36 for building
+- JDK 17 and an Android SDK with Platform 37.1 for building
   locally; `local.properties` must point to it (`sdk.dir=...`).
 
 ## Running tests

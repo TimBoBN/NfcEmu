@@ -130,7 +130,7 @@ fun ProfileListScreen(
                         val extension = if (raw) "ndef" else "nfcemu"
                         nfcemuLauncher.launch("${profile.name}.$extension")
                     },
-                    modifier = Modifier.animateItemPlacement(),
+                    modifier = Modifier.animateItem(),
                 )
             }
         }

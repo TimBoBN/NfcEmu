@@ -157,7 +157,7 @@ fun LibraryScreen(
                             onLoadActive = { viewModel.loadAsActive(entry) },
                             onShare = { shareEntry(context, entry) },
                             onDelete = { entryPendingDelete = entry },
-                            modifier = Modifier.animateItemPlacement(),
+                            modifier = Modifier.animateItem(),
                         )
                     }
                 }
