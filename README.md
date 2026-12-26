@@ -5,6 +5,19 @@ Emulation (HCE), serving various NDEF contents (website, phone number, email, SM
 location, Play Store app, Wi-Fi credentials, Bluetooth pairing, business card,
 plain text, arbitrary URI). Fully offline, no analytics, no network permission.
 
+## Download
+
+Latest APK: [NfcEmu-latest.apk](https://github.com/TimBoBN/NfcEmu/releases/latest/download/NfcEmu-latest.apk)
+(all versions under [Releases](https://github.com/TimBoBN/NfcEmu/releases)).
+
+Release APKs are signed with this certificate (SHA-256):
+
+```
+17:EE:C3:6E:5B:1A:1B:51:A7:71:B6:A9:2C:7D:71:67:FB:87:92:80:19:52:09:75:EF:08:9F:DA:3C:4E:FB:41
+```
+
+How to check it: see [Verifying a download](#verifying-a-download).
+
 ## Features
 
 - **Profile types**: website, phone number, email, SMS, geo location, Play Store
