@@ -33,7 +33,25 @@ class Type4TagApduProcessorTest {
     @Test
     fun `select correct aid returns 9000`() {
         val processor = Type4TagApduProcessor()
+        processor.updateNdefMessage(NdefMessageFactory.build(NdefPayload.Text("active")))
         assertEquals(0x90 to 0x00, sw(processor.process(selectAid())))
+    }
+
+    @Test
+    fun `select aid without any ndef message returns file-not-found`() {
+        val processor = Type4TagApduProcessor()
+        assertEquals(0x6A to 0x82, sw(processor.process(selectAid())))
+    }
+
+    @Test
+    fun `select aid returns file-not-found again after the active profile is cleared`() {
+        val processor = Type4TagApduProcessor()
+        processor.updateNdefMessage(NdefMessageFactory.build(NdefPayload.Text("active")))
+        assertEquals(0x90 to 0x00, sw(processor.process(selectAid())))
+
+        processor.updateNdefMessage(ByteArray(0))
+
+        assertEquals(0x6A to 0x82, sw(processor.process(selectAid())))
     }
 
     @Test

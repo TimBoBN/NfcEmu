@@ -20,12 +20,18 @@ class Type4TagApduProcessor {
     private var selectedFile: SelectedFile = SelectedFile.NONE
     private var ccBytes: ByteArray = CapabilityContainer.build(0)
     private var ndefFileBytes: ByteArray = buildNdefFile(ByteArray(0))
+    private var hasMessage = false
 
-    /** Swaps in a new NDEF message (e.g. on profile switch) and resets file selection. */
+    /**
+     * Swaps in a new NDEF message (e.g. on profile switch) and resets file selection. An
+     * empty array means "no active profile": the tag application then isn't offered at
+     * all (see [handleSelect]).
+     */
     @Synchronized
     fun updateNdefMessage(newNdefBytes: ByteArray) {
         ccBytes = CapabilityContainer.build(newNdefBytes.size)
         ndefFileBytes = buildNdefFile(newNdefBytes)
+        hasMessage = newNdefBytes.isNotEmpty()
         selectedFile = SelectedFile.NONE
     }
 
@@ -64,7 +70,11 @@ class Type4TagApduProcessor {
 
         return when {
             p1 == 0x04 && p2 == 0x00 -> { // SELECT by name (AID / DF name)
-                if (data.contentEquals(NDEF_TAG_AID)) {
+                // With nothing to serve, answer like a phone without our app instead of
+                // handing out an empty NDEF file - readers (and other phones) would show
+                // that as an "empty tag". Also covers the moment right after process start,
+                // before the active profile has been loaded from DataStore.
+                if (data.contentEquals(NDEF_TAG_AID) && hasMessage) {
                     selectedFile = SelectedFile.NONE
                     StatusWord.OK
                 } else {
