@@ -2,7 +2,7 @@ name: Release
 
 # Triggered by pushing a tag like "v1.0.0". Builds the app, runs the full test
 # suite first (a broken build never gets published), signs the release APK if
-# signing secrets are configured (see README "Release-Signing einrichten"), and
+# signing secrets are configured (see README "Release signing"), and
 # attaches the APK to a GitHub Release for that tag.
 on:
   push:
