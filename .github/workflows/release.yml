@@ -120,7 +120,14 @@ jobs:
         run: |
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n1)apksigner"
           "$apksigner" verify --verbose --print-certs "$APK" | tee apksigner.txt
-          cert=$(grep -m1 'Signer #1 certificate SHA-256 digest:' apksigner.txt | awk '{print $NF}')
+          # apksigner prints "Signer #1 certificate SHA-256 digest: ..." in older
+          # build-tools and "V2 Signer: certificate SHA-256 digest: ..." in newer ones.
+          # A missing value fails the run instead of silently comparing an empty string.
+          cert=$(grep -m1 -E 'certificate SHA-256 digest:' apksigner.txt | awk '{print $NF}')
+          if [ -z "$cert" ]; then
+            echo "::error::Couldn't read the certificate digest from apksigner output"
+            exit 1
+          fi
           echo "cert_sha256=$cert" >> "$GITHUB_OUTPUT"
           if [ "$HAS_SECRETS" = "true" ] && [ "$cert" != "$EXPECTED_CERT_SHA256" ]; then
             echo "::error::APK is signed with certificate $cert, expected $EXPECTED_CERT_SHA256"
