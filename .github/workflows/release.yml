@@ -143,7 +143,7 @@ jobs:
       # Signed statement from GitHub that these exact files were built by this workflow
       # from this commit. Check with: gh attestation verify <file> -R TimBoBN/NfcEmu
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             release-artifacts/*.apk
@@ -168,7 +168,7 @@ jobs:
           } > release-notes.md
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           body_path: release-notes.md
